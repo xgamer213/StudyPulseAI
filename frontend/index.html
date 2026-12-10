@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyPulse AI — Adaptive Tutor & Video-to-Notes</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">SP</div>
+        <div>
+          <h1>StudyPulse AI</h1>
+          <span class="badge-local">100% Local · Zero API Keys</span>
+        </div>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="btn-new-lecture" class="btn btn-primary btn-full">+ New Lecture / Video</button>
+        <button id="btn-load-sample" class="btn btn-secondary btn-full">Load Sample AI Lecture</button>
+      </div>
+
+      <div class="library-header">
+        <span>YOUR LIBRARY</span>
+        <span id="library-count" class="pill-count">0</span>
+      </div>
+      <div id="lecture-list" class="lecture-list">
+        <div class="empty-library">No lectures yet. Add a YouTube link, upload a video, or load the sample lecture.</div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="engine-pill">
+          <span class="dot"></span>
+          <span>TextRank · TF-IDF · BKT · UCB1 · Whisper</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main-content">
+      <!-- Ingestion View -->
+      <section id="ingest-view" class="panel ingest-panel">
+        <div class="hero-header">
+          <div>
+            <h2>Turn Any Lecture, Video, or YouTube Link into Smart Notes &amp; Adaptive Quizzes</h2>
+            <p class="subtitle">
+              Powered completely locally by <strong>Whisper</strong> speech-to-text, <strong>TextRank</strong> graph summarization,
+              <strong>TF-IDF Cosine Q&amp;A</strong>, <strong>Bayesian Knowledge Tracing</strong>, and a <strong>UCB1 Bandit</strong> quiz tutor.
+            </p>
+          </div>
+          <button id="btn-hero-sample" class="btn btn-accent">Try 1-Click Demo</button>
+        </div>
+
+        <div class="ingest-tabs">
+          <button class="ingest-tab active" data-source="youtube">YouTube Link</button>
+          <button class="ingest-tab" data-source="upload">Upload Video / PDF / Text</button>
+          <button class="ingest-tab" data-source="text">Paste Lecture Notes</button>
+        </div>
+
+        <!-- YouTube Form -->
+        <form id="form-youtube" class="ingest-form active">
+          <div class="field">
+            <label for="yt-url">YouTube Video URL</label>
+            <input id="yt-url" type="url" placeholder="https://www.youtube.com/watch?v=..." required />
+            <small>Fetches captions instantly; falls back to local yt-dlp + Whisper if captions are disabled.</small>
+          </div>
+          <div class="field">
+            <label for="yt-title">Custom Title (Optional)</label>
+            <input id="yt-title" type="text" placeholder="e.g. CS101 Lecture 4 — A* Search & Heuristics" />
+          </div>
+          <button type="submit" class="btn btn-primary">Generate Notes &amp; Adaptive Quiz</button>
+        </form>
+
+        <!-- File Upload Form -->
+        <form id="form-upload" class="ingest-form">
+          <div class="field">
+            <label for="upload-file">Upload Video, Audio, PDF, or Text File</label>
+            <label class="dropzone" for="upload-file" id="dropzone-label">
+              <div class="dropzone-icon">&#127909;</div>
+              <div class="dropzone-title" id="dropzone-title">Click to choose a file or drag &amp; drop</div>
+              <div class="dropzone-sub">Supports MP4, MKV, WEBM, MOV, MP3, WAV, M4A, PDF, TXT, MD</div>
+              <input id="upload-file" type="file" accept=".mp4,.mkv,.webm,.mov,.avi,.m4v,.mp3,.wav,.m4a,.ogg,.pdf,.txt,.md" hidden />
+            </label>
+          </div>
+          <div class="field">
+            <label for="upload-title">Lecture Title (Optional)</label>
+            <input id="upload-title" type="text" placeholder="Auto-filled from filename if left blank" />
+          </div>
+          <button type="submit" class="btn btn-primary">Transcribe &amp; Build Study Pack</button>
+        </form>
+
+        <!-- Paste Text Form -->
+        <form id="form-text" class="ingest-form">
+          <div class="field">
+            <label for="paste-title">Lecture Title</label>
+            <input id="paste-title" type="text" placeholder="e.g. Neural Networks & Backpropagation" required />
+          </div>
+          <div class="field">
+            <label for="paste-body">Lecture Transcript or Study Notes</label>
+            <textarea id="paste-body" rows="7" placeholder="Paste your lecture transcript, article, or raw class notes here (at least 30 characters)..." required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Analyze &amp; Generate Study Pack</button>
+        </form>
+
+        <div id="ingest-status" class="status-banner hidden"></div>
+      </section>
+
+      <!-- Active Lecture Workspace -->
+      <section id="workspace-view" class="hidden">
+        <header class="workspace-header">
+          <div>
+            <div class="meta-row">
+              <span id="ws-source-badge" class="source-badge">SAMPLE</span>
+              <span id="ws-method-badge" class="method-badge">local-ai</span>
+              <span id="ws-word-count" class="meta-text">0 words</span>
+            </div>
+            <h2 id="ws-title">Lecture Title</h2>
+          </div>
+          <div class="header-actions">
+            <button id="btn-export-md" class="btn btn-secondary">Export .md Notes</button>
+            <button id="btn-delete-lecture" class="btn btn-danger-ghost">Delete</button>
+          </div>
+        </header>
+
+        <nav class="ws-tabs">
+          <button class="ws-tab active" data-tab="notes">Smart Notes</button>
+          <button class="ws-tab" data-tab="flashcards">Flashcards <span id="fc-badge" class="tab-count">0</span></button>
+          <button class="ws-tab" data-tab="quiz">Adaptive Quiz (UCB1)</button>
+          <button class="ws-tab" data-tab="qa">Ask Notes (Q&amp;A)</button>
+          <button class="ws-tab" data-tab="brain">AI Brain Inspector</button>
+        </nav>
+
+        <!-- Tab 1: Smart Notes -->
+        <div id="tab-notes" class="ws-panel active">
+          <div class="panel">
+            <h3>Key Concepts Extracted (TF-IDF &amp; Dispersion)</h3>
+            <div id="keyphrases-container" class="chip-grid"></div>
+          </div>
+
+          <div class="two-col">
+            <div class="panel">
+              <div class="panel-title-row">
+                <h3>Core Summary (TextRank)</h3>
+                <span class="hint">Ranked by PageRank centrality</span>
+              </div>
+              <ul id="summary-list" class="summary-list"></ul>
+            </div>
+
+            <div class="panel">
+              <div class="panel-title-row">
+                <h3>Key Definitions</h3>
+                <span class="hint">Pattern-extracted concepts</span>
+              </div>
+              <div id="definitions-list" class="definitions-list"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Timestamped Chapters</h3>
+            <div id="chapters-grid" class="chapters-grid"></div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Flashcards -->
+        <div id="tab-flashcards" class="ws-panel">
+          <div class="flashcard-stage panel">
+            <div class="fc-controls-top">
+              <span id="fc-counter">Card 1 of 1</span>
+              <span id="fc-topic-pill" class="topic-pill">Topic</span>
+            </div>
+            <div id="flashcard-card" class="flashcard" tabindex="0" title="Click or press Space to flip">
+              <div class="flashcard-inner">
+                <div class="flashcard-face flashcard-front">
+                  <span class="face-label">QUESTION / CONCEPT (Click to flip)</span>
+                  <p id="fc-front-text"></p>
+                </div>
+                <div class="flashcard-face flashcard-back">
+                  <span class="face-label">ANSWER / EXPLANATION</span>
+                  <p id="fc-back-text"></p>
+                  <span id="fc-timestamp" class="ts-badge">00:00</span>
+                </div>
+              </div>
+            </div>
+            <div class="fc-controls-bottom">
+              <button id="btn-fc-prev" class="btn btn-secondary">&larr; Previous</button>
+              <button id="btn-fc-flip" class="btn btn-primary">Flip Card</button>
+              <button id="btn-fc-next" class="btn btn-secondary">Next &rarr;</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Adaptive Quiz -->
+        <div id="tab-quiz" class="ws-panel">
+          <div class="quiz-layout">
+            <div class="panel quiz-main">
+              <div class="quiz-top-meta">
+                <span id="quiz-topic-badge" class="topic-pill">Topic</span>
+                <span id="quiz-unseen-badge" class="meta-text"></span>
+              </div>
+              <div id="quiz-reason-box" class="ai-reason-banner"></div>
+
+              <div id="quiz-question-box">
+                <p id="quiz-question-text" class="quiz-question"></p>
+                <div id="quiz-options" class="quiz-options"></div>
+              </div>
+
+              <div id="quiz-feedback" class="quiz-feedback hidden"></div>
+
+              <div class="quiz-actions">
+                <button id="btn-next-question" class="btn btn-primary">Next Adaptive Question &rarr;</button>
+              </div>
+            </div>
+
+            <aside class="panel quiz-sidebar">
+              <h3>Live Topic Mastery (BKT)</h3>
+              <p class="hint">Bayesian posterior probability P(Mastery) updated after each answer.</p>
+              <div id="mastery-bars" class="mastery-bars"></div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- Tab 4: Ask Notes Q&A -->
+        <div id="tab-qa" class="ws-panel">
+          <div class="panel">
+            <h3>Ask Anything About This Lecture (TF-IDF Vector Space Search)</h3>
+            <form id="form-qa" class="qa-form">
+              <input id="qa-input" type="text" placeholder="e.g. What is an admissible heuristic? or How does TextRank work?" required />
+              <button type="submit" class="btn btn-primary">Search &amp; Answer</button>
+            </form>
+            <div id="qa-results" class="qa-results">
+              <div class="empty-state">Ask a question above to retrieve the most relevant lecture passages with Cosine Similarity scores and timestamps.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 5: AI Brain Inspector -->
+        <div id="tab-brain" class="ws-panel">
+          <div class="two-col">
+            <div class="panel">
+              <h3>TextRank Graph Telemetry</h3>
+              <div id="brain-textrank-stats" class="stat-grid"></div>
+              <h4>Top Sentence Similarity Edges (Cosine &ge; 0.12)</h4>
+              <div id="brain-edges" class="edge-list"></div>
+            </div>
+
+            <div class="panel">
+              <h3>Bayesian Knowledge Tracing (BKT)</h3>
+              <div class="stat-grid">
+                <div class="stat-box"><span>Prior P(L0)</span><strong>0.25</strong></div>
+                <div class="stat-box"><span>Transit P(T)</span><strong>0.20</strong></div>
+                <div class="stat-box"><span>Slip P(S)</span><strong>0.10</strong></div>
+                <div class="stat-box"><span>Guess P(G)</span><strong>0.25</strong></div>
+              </div>
+              <h4>Recent Belief Updates</h4>
+              <div id="brain-bkt-history" class="history-list"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>UCB1 Multi-Armed Bandit Topic Selection Table</h3>
+            <p class="hint">Formula: <code>UCB(topic) = (1 - Mastery) + 0.85 * sqrt(ln(N + 2) / (attempts + 1))</code></p>
+            <div class="table-wrap">
+              <table class="ucb-table">
+                <thead>
+                  <tr>
+                    <th>Topic Arm</th>
+                    <th>Mastery P(L)</th>
+                    <th>Attempts</th>
+                    <th>Exploitation (Weakness)</th>
+                    <th>Exploration Bonus</th>
+                    <th>UCB1 Priority</th>
+                  </tr>
+                </thead>
+                <tbody id="brain-ucb-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

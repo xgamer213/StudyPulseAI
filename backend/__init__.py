@@ -1,0 +1,1 @@
+"""StudyPulse AI backend package."""
