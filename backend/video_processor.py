@@ -60,7 +60,13 @@ def _get_whisper_model(model_size: str = "tiny"):
     """Lazily load and cache the local faster-whisper CPU model."""
     global _WHISPER_MODEL
     if _WHISPER_MODEL is None:
-        from faster_whisper import WhisperModel
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise ValueError(
+                "Local video/audio transcription (Whisper) is only enabled when running locally (run.ps1). "
+                "On the cloud deployment, please use YouTube links (with captions), PDF/TXT/MD uploads, pasted notes, or the 1-Click Sample Demo."
+            ) from exc
 
         _WHISPER_MODEL = WhisperModel(model_size, device="cpu", compute_type="int8")
     return _WHISPER_MODEL

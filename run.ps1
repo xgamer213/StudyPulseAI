@@ -6,7 +6,7 @@ $VenvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) {
     Write-Host "Creating Python virtual environment..."
     python -m venv .venv
-    & $VenvPython -m pip install -r requirements.txt
+    & $VenvPython -m pip install -r requirements-local.txt
 }
 
 Write-Host "Starting StudyPulse AI at http://127.0.0.1:8000 ..."

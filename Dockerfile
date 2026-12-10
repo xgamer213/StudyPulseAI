@@ -10,9 +10,9 @@ RUN useradd -m -u 1000 user && mkdir -p /app /app/data /home/user/.cache/hugging
 
 WORKDIR /app
 
-COPY requirements.txt .
+COPY requirements.txt requirements-local.txt ./
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements-local.txt
 
 COPY backend ./backend
 COPY frontend ./frontend
