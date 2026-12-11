@@ -13,6 +13,7 @@ import json
 import os
 import re
 import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,52 @@ def transcribe_media_file(file_path: str | Path, model_size: str = "tiny") -> di
     }
 
 
+def _fetch_supadata_transcript(video_id: str, api_key: str) -> dict[str, Any] | None:
+    """Optional cloud fallback using Supadata free-tier YouTube Transcript API."""
+    watch_url = f"https://www.youtube.com/watch?v={video_id}"
+    query = urllib.parse.urlencode({"url": watch_url})
+    endpoint = f"https://api.supadata.ai/v1/youtube/transcript?{query}"
+    req = urllib.request.Request(
+        endpoint,
+        headers={
+            "x-api-key": api_key.strip(),
+            "Accept": "application/json",
+            "User-Agent": "StudyPulseAI/1.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    content = data.get("content")
+    if isinstance(content, str) and content.strip():
+        return {
+            "segments": None,
+            "raw_text": re.sub(r"\s+", " ", content).strip(),
+            "method": "supadata-api",
+        }
+
+    if isinstance(content, list):
+        segments: list[dict[str, Any]] = []
+        texts: list[str] = []
+        for item in content:
+            txt = re.sub(r"\s+", " ", str(item.get("text", "")).replace("\n", " ")).strip()
+            if not txt or txt in {"[Music]", "[Applause]"}:
+                continue
+            start_ms = float(item.get("offset", 0.0))
+            dur_ms = float(item.get("duration", 0.0))
+            start_s = start_ms / 1000.0
+            dur_s = dur_ms / 1000.0
+            segments.append({"start": start_s, "end": start_s + dur_s, "text": txt})
+            texts.append(txt)
+        if texts:
+            return {
+                "segments": segments,
+                "raw_text": " ".join(texts),
+                "method": "supadata-api",
+            }
+    return None
+
+
 def fetch_youtube_transcript(url: str) -> dict[str, Any]:
     """Fetch transcript from YouTube URL; falls back to yt-dlp + local Whisper if no captions."""
     video_id = extract_youtube_id(url)
@@ -168,7 +215,23 @@ def fetch_youtube_transcript(url: str) -> dict[str, Any]:
     except Exception as exc:
         caption_error = f"{type(exc).__name__}: {exc}"
 
-    # 2. Fallback: download audio via yt-dlp and transcribe locally with faster-whisper
+    # 2. Optional Cloud API fallback (Supadata free tier) when SUPADATA_API_KEY is configured
+    supadata_key = os.environ.get("SUPADATA_API_KEY", "").strip()
+    if supadata_key:
+        try:
+            supadata_res = _fetch_supadata_transcript(video_id, supadata_key)
+            if supadata_res and supadata_res.get("raw_text"):
+                return {
+                    "title": title,
+                    "source_ref": f"https://www.youtube.com/watch?v={video_id}",
+                    "segments": supadata_res["segments"],
+                    "raw_text": supadata_res["raw_text"],
+                    "method": supadata_res["method"],
+                }
+        except Exception as exc:
+            caption_error = f"{caption_error or ''} | Supadata error: {exc}".strip(" |")
+
+    # 3. Fallback: download audio via yt-dlp and transcribe locally with faster-whisper
     try:
         import yt_dlp
     except ImportError as exc:
@@ -176,12 +239,12 @@ def fetch_youtube_transcript(url: str) -> dict[str, Any]:
             k in caption_error.lower() for k in ("ipblocked", "requestblocked", "blocked", "429", "too many requests")
         ):
             raise RuntimeError(
-                "YouTube blocked this cloud server IP from fetching captions automatically. "
-                "For full YouTube + MP4 support, run StudyPulse AI locally (run.ps1) — or paste the transcript in 'Paste Lecture Notes'."
+                "YouTube blocked this cloud server IP from fetching captions. "
+                "Add a free SUPADATA_API_KEY in Vercel Environment Variables to enable YouTube links 24/7, or run locally (run.ps1)."
             ) from exc
         raise RuntimeError(
-            "Captions could not be fetched on this cloud server and yt-dlp is not installed here. "
-            "Run StudyPulse AI locally (run.ps1) for full YouTube & MP4 video support, or use Paste Notes / PDF / 1-Click Demo."
+            f"Could not fetch YouTube captions on cloud ({caption_error or 'unavailable'}). "
+            "Add a free SUPADATA_API_KEY in Vercel Environment Variables, or use Paste Notes / PDF / 1-Click Demo."
         ) from exc
 
     with tempfile.TemporaryDirectory() as tmpdir:

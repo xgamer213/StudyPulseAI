@@ -11,7 +11,7 @@ from backend import database as db
 from backend.ai_engine.adaptive import compute_ucb1_scores, select_next_question, update_bkt_mastery
 from backend.ai_engine.nlp import analyze_lecture, answer_question
 from backend.main import SAMPLE_LECTURE_SEGMENTS, app
-from backend.video_processor import extract_youtube_id
+from backend.video_processor import _fetch_supadata_transcript, extract_youtube_id
 
 
 @pytest.fixture()
@@ -26,6 +26,38 @@ def test_youtube_id_extraction():
     assert extract_youtube_id("https://youtu.be/dQw4w9WgXcQ?t=42") == "dQw4w9WgXcQ"
     assert extract_youtube_id("https://www.youtube.com/shorts/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
     assert extract_youtube_id("not-a-valid-url") is None
+
+
+def test_supadata_transcript_parsing(monkeypatch: pytest.MonkeyPatch):
+    import json
+    import urllib.request
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {
+                    "lang": "en",
+                    "content": [
+                        {"text": "Hello AI class.", "offset": 1500, "duration": 2000},
+                        {"text": "[Music]", "offset": 3500, "duration": 1000},
+                        {"text": "A-Star uses heuristics.", "offset": 5000, "duration": 2500},
+                    ],
+                }
+            ).encode("utf-8")
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=20: FakeResponse())
+    parsed = _fetch_supadata_transcript("dQw4w9WgXcQ", "fake-key")
+    assert parsed is not None
+    assert parsed["method"] == "supadata-api"
+    assert parsed["raw_text"] == "Hello AI class. A-Star uses heuristics."
+    assert parsed["segments"][0]["start"] == 1.5
+    assert parsed["segments"][1]["start"] == 5.0
 
 
 def test_nlp_pipeline_and_qa():
