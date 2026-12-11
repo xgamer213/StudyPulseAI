@@ -9,6 +9,7 @@ Supports:
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import tempfile
@@ -39,6 +40,15 @@ def extract_youtube_id(url: str) -> str | None:
 def _fetch_youtube_title(video_id: str) -> str:
     """Best-effort fetch of YouTube video title without requiring API keys."""
     watch_url = f"https://www.youtube.com/watch?v={video_id}"
+    oembed_url = f"https://www.youtube.com/oembed?url={watch_url}&format=json"
+    try:
+        req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            if data.get("title"):
+                return str(data["title"]).strip()
+    except Exception:
+        pass
     try:
         req = urllib.request.Request(
             watch_url,
@@ -49,7 +59,7 @@ def _fetch_youtube_title(video_id: str) -> str:
         m = re.search(r"<title>(.*?)</title>", raw, re.IGNORECASE | re.DOTALL)
         if m:
             title = html.unescape(m.group(1)).replace(" - YouTube", "").strip()
-            if title:
+            if title and title.lower() != "youtube":
                 return title
     except Exception:
         pass
@@ -109,6 +119,7 @@ def fetch_youtube_transcript(url: str) -> dict[str, Any]:
     title = _fetch_youtube_title(video_id)
 
     # 1. Try youtube-transcript-api (supports both v0.6 and v1.x interfaces)
+    caption_error: str | None = None
     try:
         import youtube_transcript_api as yta
 
@@ -123,7 +134,12 @@ def fetch_youtube_transcript(url: str) -> dict[str, Any]:
                 transcript_data = first.fetch()
         else:
             api = api_cls()
-            fetched = api.fetch(video_id, languages=["en", "en-US", "en-GB"])
+            try:
+                fetched = api.fetch(video_id, languages=["en", "en-US", "en-GB"])
+            except Exception:
+                transcript_list = api.list(video_id)
+                first = next(iter(transcript_list))
+                fetched = first.fetch()
             transcript_data = [
                 {"start": s.start, "duration": s.duration, "text": s.text}
                 for s in fetched
@@ -149,16 +165,23 @@ def fetch_youtube_transcript(url: str) -> dict[str, Any]:
                     "raw_text": " ".join(texts),
                     "method": "youtube-captions",
                 }
-    except Exception:
-        # Fall through to yt-dlp + Whisper
-        pass
+    except Exception as exc:
+        caption_error = f"{type(exc).__name__}: {exc}"
 
     # 2. Fallback: download audio via yt-dlp and transcribe locally with faster-whisper
     try:
         import yt_dlp
     except ImportError as exc:
+        if caption_error and any(
+            k in caption_error.lower() for k in ("ipblocked", "requestblocked", "blocked", "429", "too many requests")
+        ):
+            raise RuntimeError(
+                "YouTube blocked this cloud server IP from fetching captions automatically. "
+                "For full YouTube + MP4 support, run StudyPulse AI locally (run.ps1) — or paste the transcript in 'Paste Lecture Notes'."
+            ) from exc
         raise RuntimeError(
-            "Captions were unavailable for this YouTube video and yt-dlp is not installed."
+            "Captions could not be fetched on this cloud server and yt-dlp is not installed here. "
+            "Run StudyPulse AI locally (run.ps1) for full YouTube & MP4 video support, or use Paste Notes / PDF / 1-Click Demo."
         ) from exc
 
     with tempfile.TemporaryDirectory() as tmpdir:
